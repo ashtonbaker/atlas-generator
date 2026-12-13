@@ -34,6 +34,34 @@ from matplotlib.transforms import Bbox
 STYLE=dict(ocean='#dce9e9', shelf='#cbdfe3', lake='#b7d4df', river='#789eaf', coast='#789da9', border='#5b5c4c', adjacent='#a6a397', road='#aa7852', secondary='#a68d70', capital='#8c3629', city='#303e3c', paper='#faf8f2', urban='#906d62', study_river_width=1.15, study_river_alpha=.95)
 
 
+# A compact settlement hierarchy: shape and fill, not area alone.
+CITY_CLASSES = (
+    (5_000_000, 's', 6.0, False, '5M+'),
+    (1_000_000, 'D', 5.3, False, '1–5M'),
+    (100_000, 'o', 4.8, False, '100K–1M'),
+    (0, 'o', 3.0, True, '<100K'),
+)
+CAPITAL_SIZE = 8.5
+LARGEST_SIZE = 10.5
+
+
+def city_class(population):
+    return next(c for c in CITY_CLASSES if population >= c[0])
+
+
+def study_land_region(feature_class, name):
+    # Broad regional geography is secondary to recognizable physical features.
+    name = str(name).strip().casefold()
+    if name == 'mainland southeast asia':
+        return False
+    if feature_class == 'Plain':
+        return name in {'great plains', 'indo-gangetic plain', 'north china plain',
+                        'north european plain', 'pampas', 'serengeti', 'gran chaco',
+                        'llanos', 'great hungarian plain', 'nullabor plain', 'nullarbor plain'}
+    return feature_class in {'Range/mtn','Desert','Plateau','Basin','Delta',
+                             'Island','Island group','Pen/cape'}
+
+
 SCHEMA=2
 
 def atomic_write(path, writer):
@@ -201,7 +229,7 @@ def preprocess(data, code, name, out, max_cities=15, width=1600, dem_zip=None, l
         if name in preferred.get(code,[]): rank=-5
         physical.append((priority,rank,name,geom,kind))
     for _,r in regions.iterrows():
-        if r.FEATURECLA not in ['Range/mtn','Desert','Plateau','Plain','Basin','Delta','Island','Island group','Pen/cape','Geoarea']: continue
+        if not study_land_region(r.FEATURECLA, r.NAME_EN or r.NAME): continue
         g=r.geometry.intersection(tg)
         if g.is_empty or g.area < frame.area*.0005: continue
         if code=='EGY' and r.NAME in ['SAHARA','SAHEL','LIBYAN DESERT','Sarïr Kalanshiyu ar Ramli al Kabi']: continue
@@ -369,10 +397,20 @@ def render_cached(cache,out,*,sparse_rank=3,dense_rank=6,physical_labels=True,st
             rem=rem[rem.DIS_AV_CMS<thresh]
         sub=rem[(rem.ORD_STRA>=5) | (rem.DIS_AV_CMS>=8)]
         if not sub.empty: lines(ax,sub,STYLE['river'],0.28,z,0.72)
-    def size(row): return 8.5 if row.POP_MAX>=10e6 else 7.0 if row.POP_MAX>=5e6 else 5.6 if row.POP_MAX>=1e6 else 4.2 if row.POP_MAX>=1e5 else 3.1
+    def city_kwargs(c):
+        _, marker, size, filled, _ = c
+        return dict(marker=marker, markersize=size, markerfacecolor=STYLE['city'] if filled else STYLE['paper'],
+                    markeredgecolor=STYLE['city'], markeredgewidth=.7, linestyle='none')
     study_rivers=[]
     def draw(mode, answer=False):
-        fig=plt.figure(figsize=(10,10*h/w+.57),dpi=160,facecolor=STYLE['paper']); ax=fig.add_axes([.013,.085, .974,.895]); ax.set_aspect('equal'); ax.set_xlim(L,R); ax.set_ylim(B,T); ax.set_xticks([]); ax.set_yticks([])
+        # Reserve the same title band on both sides, leaving map geometry unchanged.
+        map_height=10*h/w+.57; title_height=.40; fig_height=map_height+title_height
+        fig=plt.figure(figsize=(10,fig_height),dpi=160,facecolor=STYLE['paper'])
+        ax=fig.add_axes([.013,.085*map_height/fig_height,.974,.895*map_height/fig_height])
+        ax.set_aspect('equal'); ax.set_xlim(L,R); ax.set_ylim(B,T); ax.set_xticks([]); ax.set_yticks([])
+        if answer:
+            fig.text(.5,(map_height+title_height/2)/fig_height,name.upper(),ha='center',va='center',
+                     fontfamily='DejaVu Serif',fontsize=13,fontweight='semibold',color=STYLE['city'])
         # scale: projection is equal area, locally approximate distances
         s=10**np.floor(np.log10((R-L)*.13/1000)); v=max(k*s for k in [1,2,5] if k*s<=(R-L)*.16/1000); x=L+(R-L)*.035;y=B+(T-B)*.054
         if not answer:
@@ -397,9 +435,9 @@ def render_cached(cache,out,*,sparse_rank=3,dense_rank=6,physical_labels=True,st
             lines(ax,main,'#fff7e9',1.05,7,.8); lines(ax,main,STYLE['road'],.65,8,.94)
             for _,row in cities.iterrows():
                 cx,cy=row.geometry.x,row.geometry.y
-                if row.capital: ax.plot(cx,cy,marker='*',markersize=10.5,color=STYLE['capital'],markeredgecolor=STYLE['paper'],markeredgewidth=.65,zorder=11)
-                else: ax.plot(cx,cy,marker='o',markersize=size(row),color=STYLE['city'],markeredgecolor=STYLE['paper'],markeredgewidth=.6,zorder=11)
-                if row.largest: ax.plot(cx,cy,marker='o',markersize=11.5,markerfacecolor='none',markeredgecolor=STYLE['capital'],markeredgewidth=1.05,zorder=12)
+                if row.capital: ax.plot(cx,cy,marker='*',markersize=CAPITAL_SIZE,color=STYLE['capital'],markeredgecolor=STYLE['paper'],markeredgewidth=.65,zorder=11)
+                else: ax.plot(cx,cy,**city_kwargs(city_class(row.POP_MAX)),zorder=11)
+                if row.largest: ax.plot(cx,cy,marker='o',markersize=LARGEST_SIZE,markerfacecolor='none',markeredgecolor=STYLE['capital'],markeredgewidth=.85,zorder=12)
             ax.plot([x,x+v*1000],[y,y],color='#3f514f',lw=1.1,zorder=15); ax.plot([x,x],[y-(T-B)*.004,y+(T-B)*.004],color='#3f514f',lw=.8,zorder=15); ax.plot([x+v*1000,x+v*1000],[y-(T-B)*.004,y+(T-B)*.004],color='#3f514f',lw=.8,zorder=15);ax.text(x+v*500,y+(T-B)*.012,f'{v:g} km',ha='center',va='bottom',fontsize=6.5,color='#344845',fontfamily='serif',zorder=15,path_effects=[pe.withStroke(linewidth=1.5,foreground=STYLE['paper'])])
         else:
             fig.patch.set_alpha(0); ax.patch.set_alpha(0)
@@ -531,8 +569,11 @@ def render_cached(cache,out,*,sparse_rank=3,dense_rank=6,physical_labels=True,st
                     if done: break
         if not answer:
             for spine in ax.spines.values(): spine.set_color('#a9b1a8');spine.set_linewidth(.55)
-            # Map stays exactly aligned between sides. Country title is separate, in Anki HTML.
-            handles=[Line2D([],[],marker='*',linestyle='none',color=STYLE['capital'],markersize=9,label='Capital'),Line2D([],[],marker='o',linestyle='none',markerfacecolor='none',markeredgecolor=STYLE['capital'],markersize=7,label='Largest city'),*[Line2D([],[],marker='o',linestyle='none',color=STYLE['city'],markersize=s,label=l) for s,l in [(8.5,'10M+'),(7,'5–10M'),(5.6,'1–5M'),(4.2,'100K–1M'),(3.1,'<100K')]],Line2D([],[],color=STYLE['road'],lw=.9,label='Principal road')]
+            # Legend symbols use exactly the same marker styles and sizes as the map.
+            handles=[Line2D([],[],marker='*',linestyle='none',color=STYLE['capital'],markeredgecolor=STYLE['paper'],markeredgewidth=.65,markersize=CAPITAL_SIZE,label='Capital'),
+                     Line2D([],[],marker='o',linestyle='none',markerfacecolor='none',markeredgecolor=STYLE['capital'],markeredgewidth=.85,markersize=LARGEST_SIZE,label='Largest city'),
+                     *[Line2D([],[],**city_kwargs(c),label=c[-1]) for c in CITY_CLASSES],
+                     Line2D([],[],color=STYLE['road'],lw=.9,label='Principal road')]
             if mode=='dense': handles.append(Line2D([],[],color=STYLE['secondary'],lw=.6,label='Regional road'))
             fig.legend(handles=handles,loc='lower center',bbox_to_anchor=(.5,.012),ncol=len(handles),frameon=False,prop={'family':'DejaVu Serif','size':7.2},handletextpad=.25,columnspacing=.75,labelcolor='#46534c')
         # GeoPandas may populate CRS axis labels after plotting; hide both axes
