@@ -1,0 +1,3 @@
+# Persistent editorial overrides
+
+Store files such as `CHE.json` here, following `config/editorial_schema.json` and using the Natural Earth ADM0_A3 code (PSX for Palestine and SDS for South Sudan). The global command copies them into the generated country cache before rendering. They survive deletion or regeneration of the cache. Existing legacy cache overrides are copied here if no persistent file exists. To remove an override, remove both its persistent file and legacy cache copy. Stale IDs are reported in coverage and a draft without the override is rendered; the override is retained for review. Review source licensing before committing supplemental geometries; no derived source geometry is included in this commit.

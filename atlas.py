@@ -1,0 +1,24 @@
+#!/usr/bin/env python3
+"""Unified entry point: uv run atlas.py render."""
+import argparse, os, sys, subprocess
+from pathlib import Path
+ROOT=Path(__file__).resolve().parent
+os.environ.setdefault('OPENBLAS_NUM_THREADS','1')
+os.environ.setdefault('OMP_NUM_THREADS','1')
+sys.path.insert(0,str(ROOT/'pipeline'))
+def main():
+    if len(sys.argv)>1 and sys.argv[1]=='setup':
+        return subprocess.call([sys.executable,str(ROOT/'scripts/prepare_data.py'),*sys.argv[2:]])
+    p=argparse.ArgumentParser(description=__doc__); sub=p.add_subparsers(dest='command',required=True)
+    sub.add_parser('setup',help='Prepare or download source data')
+    r=sub.add_parser('render',help='Render the world or selected countries')
+    for flag,dest in [('input-root','data'),('cache-dir','cache'),('out','maps'),('reports','reports'),('editorial-dir','editorial'),('style','config/style.json')]:
+        r.add_argument('--'+flag,type=Path,default=ROOT/dest)
+    r.add_argument('--only',nargs='+'); r.add_argument('--extra',nargs='+',default=[])
+    r.add_argument('--workers',type=int,default=2); r.add_argument('--width',type=int,default=1600)
+    for f in ['rebuild','failed','swiss-terrain','list']: r.add_argument('--'+f,action='store_true')
+    a=p.parse_args()
+    if a.workers<1 or not 160<=a.width<=3200: p.error('positive workers and width 160–3200 required')
+    from world_render import run_world
+    return run_world(a)
+if __name__=='__main__': raise SystemExit(main())

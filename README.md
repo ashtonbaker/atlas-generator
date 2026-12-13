@@ -4,6 +4,20 @@ A programmatic physical atlas for learning countries, cities, rivers and their s
 
 **Status:** working research prototype (v11 renderer). Ten countries have been tested; Switzerland and Italy have additional water-name enrichment. This is not yet a complete global atlas or an importable Anki deck.
 
+## Global baseline (v0.2 development)
+
+```sh
+uv sync --extra acquire
+uv run atlas.py setup --download
+uv run atlas.py render
+```
+
+`render` discovers 193 UN members and two observer states from the installed Natural Earth boundaries and renders a draft question/reveal pair for each. The full scope needs a complete end-to-end validation run; this is not a reviewed atlas. No per-country configuration is needed. Use `--only CHE ITA`, `--workers 2`, `--list`, `--rebuild`, or `--extra TWN KOS`. `--failed` retries incomplete or stale work (the same incremental behavior as normal render). `--swiss-terrain` opts into the Swiss regional data instead of the global Natural Earth terrain. `--width` controls preprocessing raster resolution, not the current 1600-pixel export width.
+
+Completion receipts and cache checksums allow restart after interruption. `reports/coverage.json` is updated after every completed country, with missing city markers, population-source fallback, framing flags, label placement and errors; contact sheets are written after the run. Subset runs write separate `coverage-subset.json`. Source fingerprints use paths, sizes and modification times; output receipts use SHA-256. `--rebuild` forces regeneration. Legacy `pipeline/batch_render.py` remains available for ten-country experiments and demo caches.
+
+Persistent overrides live at `editorial/CHE.json` etc. Existing cache `editorial.json` files are migrated on first global render; if an override cannot be applied after rebuilding, the draft is rendered without it and the error is recorded. Review licenses before committing sourced geometries. Country scope and boundary IDs are not political endorsements. Principal geographic clusters are framed by default, with omitted components and antimeridian crossings flagged; insets, wrap-aware linework and complete territorial coverage remain future work. GHSL counts describe urban centers **within the map frame**; Natural Earth fallbacks have different population definitions. An absent source city produces a map with no city markers, not an invented location.
+
 ## Quick start
 
 Install [uv](https://docs.astral.sh/uv/). On macOS: `brew install uv`.
@@ -24,14 +38,14 @@ Open `maps/ITA/ITA_dense_front.png` and `maps/ITA/ITA_dense_back.png`. `placemen
 
 ## Rebuild from original data
 
-Place downloaded archives or extracted geodatabases in `data/`. Prepare and validate them (no network access unless requested):
+Place your downloaded archives or extracted geodatabases in `data/`. Prepare and validate them (no network access unless requested):
 
 ```sh
 uv sync --extra acquire
 uv run python scripts/prepare_data.py --swiss-terrain
 ```
 
-For a fresh setup, opt into downloading missing core resources with `uv run python scripts/prepare_data.py --download`. Add `--swiss-terrain` to also acquire the Swiss high-resolution inputs. This can require several GB of disk space and network traffic. Read [data sources and licenses](docs/SOURCES.md) first. Water-name extracts and regional gazetteers remain separate optional steps. See [data/README.md](data/README.md) for details.
+For a fresh setup, opt into downloading missing core resources with `uv run python scripts/prepare_data.py --download`. Add `--swiss-terrain` to also acquire the Swiss high-resolution inputs. This can require several GB of disk space and network traffic. Read [data sources and licenses](docs/SOURCES.md) first. Water-name extracts and other regional gazetteers remain separate optional acquisition steps. See [data/README.md](data/README.md) for details.
 
 Then:
 

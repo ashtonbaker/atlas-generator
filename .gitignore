@@ -24,3 +24,6 @@ __pycache__/
 *.npz
 *.partial
 /DEMO-ASSETS-NOTICE.txt
+
+/reports/
+/index/

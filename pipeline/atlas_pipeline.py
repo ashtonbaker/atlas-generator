@@ -75,7 +75,7 @@ def load_assets(path):
     with gzip.open(path/'vectors.json.gz','rt',encoding='utf8') as f: v=json.load(f)
     crs=meta['crs']; tables={k:decode_table(o,crs) for k,o in v['tables'].items()}
     # Empty tables still need their declared columns for filters.
-    for key,cols in {'urban':['area_sqkm'],'roads':['scalerank'],'shown_hydro':['DIS_AV_CMS','ORD_STRA'],'cities':['display','POP_MAX','capital','largest','LATITUDE','LONGITUDE'],'neighbors':['NAME_EN']}.items():
+    for key,cols in {'urban':['area_sqkm'],'roads':['scalerank'],'shown_hydro':['DIS_AV_CMS','ORD_STRA'],'cities':['display','POP_MAX','capital','largest','LATITUDE','LONGITUDE'],'neighbors':['NAME_EN'],'city_candidates':['display','POP_MAX','capital','largest','LATITUDE','LONGITUDE','feature_id','auto_selected']}.items():
         for col in cols:
             if col not in tables[key]: tables[key][col]=pd.Series(dtype='object' if col in ['display','NAME_EN'] else 'float64')
     physical=[(p,r,n,from_wkb(g),k) for p,r,n,g,k in v['physical']]
@@ -93,23 +93,38 @@ def preprocess(data, code, name, out, max_cities=15, width=1600, dem_zip=None, l
     # Frame around principal landmass(es), retaining nearby islands. Remote islands remain in source geometry.
     parts=list(geom.geoms) if geom.geom_type=='MultiPolygon' else [geom]
     biggest=max(g.area for g in parts)
-    core=unary_union([g for g in parts if g.area>=biggest*.004])
-    core_bounds=core.bounds; span=max(core_bounds[2]-core_bounds[0],core_bounds[3]-core_bounds[1])
-    focus=unary_union([g for g in parts if g.distance(core)<span*.035 or g.area>=biggest*.004])
+    # Principal cluster only: disconnected overseas and antimeridian components
+    # are reported for later inset work, not allowed to create a world-sized frame.
+    anchor=max(parts,key=lambda g:g.area)
+    ab=anchor.bounds; anchor_span=max(ab[2]-ab[0],ab[3]-ab[1],.05)
+    core=unary_union([g for g in parts if g.area>=biggest*.004 and g.distance(anchor)<=max(3.,anchor_span*.35)])
+    # For highly dispersed islands use the capital's cluster if available.
+    if max(core.bounds[2]-core.bounds[0],core.bounds[3]-core.bounds[1])<3 and len(parts)>1:
+        capitals=read('populated_places'); capitals=capitals[(capitals.ADM0_A3==code)&(capitals.ADM0CAP==1)]
+        if not capitals.empty and core.distance(capitals.geometry.iloc[0])>3:
+            anchor=min(parts,key=lambda g:g.distance(capitals.geometry.iloc[0])); core=anchor
+    core_bounds=core.bounds; span=max(core_bounds[2]-core_bounds[0],core_bounds[3]-core_bounds[1],.05)
+    focus=unary_union([g for g in parts if g.distance(core)<max(.035*span,.03)])
+    omitted_parts=sum(not focus.covers(g) for g in parts)
     x0,y0,x1,y1=focus.bounds
     # Local projection and proportional framing. Antimeridian / distant territories need separate treatment.
     crs=CRS.from_proj4(f'+proj=laea +lat_0={(y0+y1)/2} +lon_0={(x0+x1)/2} +datum=WGS84 +units=m +no_defs')
     t=target.to_crs(crs); tg=make_valid(t.geometry.iloc[0]); a,b,c,d=gpd.GeoSeries([focus],crs=4326).to_crs(crs).total_bounds
-    pad=max(c-a,d-b)*.105; bounds=(a-pad,b-pad,c+pad,d+pad); L,B,R,T=bounds
-    w=width; h=round(w*(T-B)/(R-L)); h=max(1,h)
+    pad=max(c-a,d-b)*.105; cx,cy=(a+c)/2,(b+d)/2
+    dx,dy=max(c-a+2*pad,20000),max(d-b+2*pad,20000)
+    dx=max(dx,dy/2.2); dy=max(dy,dx/2.2)
+    bounds=(cx-dx/2,cy-dy/2,cx+dx/2,cy+dy/2); L,B,R,T=bounds
+    w=width; h=max(1,round(w*(T-B)/(R-L)))
     pixel=(R-L)/w
     # geographic bounding box for efficient vector reading, larger than plot frame
-    margin=max(x1-x0,y1-y0)*.43; bb=(max(-180,x0-margin),max(-89,y0-margin),min(180,x1+margin),min(89,y1+margin))
+    margin=max(max(x1-x0,y1-y0)*.43,.25); bb=(max(-180,x0-margin),max(-89,y0-margin),min(180,x1+margin),min(89,y1+margin))
     frame=box(*bounds)
     inverse=Transformer.from_crs(crs,4326,always_xy=True)
     hydro_bb=inverse.transform_bounds(*bounds,densify_pts=41)
     hydro_bb=(max(-180,hydro_bb[0]-.05),max(-90,hydro_bb[1]-.05),min(180,hydro_bb[2]+.05),min(90,hydro_bb[3]+.05))
-    if hydro_bb[0]>hydro_bb[2]: hydro_bb=bb
+    crosses_dateline=hydro_bb[0]>hydro_bb[2]
+    if crosses_dateline: hydro_bb=bb
+    elif not dem_zip: bb=tuple([min(bb[0],hydro_bb[0]),min(bb[1],hydro_bb[1]),max(bb[2],hydro_bb[2]),max(bb[3],hydro_bb[3])])
     def project(df):
         df=df.copy(); df.geometry=df.geometry.clip_by_rect(*hydro_bb); df=df[~df.is_empty].to_crs(crs); df=df[df.intersects(frame)].copy(); bad=~df.geometry.is_valid
         if bad.any(): df.loc[bad,'geometry']=df.loc[bad].geometry.make_valid()
@@ -141,12 +156,12 @@ def preprocess(data, code, name, out, max_cities=15, width=1600, dem_zip=None, l
     tick(f'HydroLAKES {len(hydro_lakes)}')
     if hydrorivers:
         # Exact union of v5 selection and v5 drawing thresholds; avoid loading invisible reaches.
-        hydro_rivers=hydro_read(hydrorivers,['DIS_AV_CMS','ORD_STRA'],'DIS_AV_CMS >= 15 OR ORD_STRA >= 5 OR (ORD_STRA >= 4 AND DIS_AV_CMS >= 8)')
+        hydro_rivers=hydro_read(hydrorivers,['DIS_AV_CMS','ORD_STRA'],'DIS_AV_CMS >= 250 OR (ORD_STRA >= 6 AND DIS_AV_CMS >= 75)' if max(R-L,T-B)>4000000 else 'DIS_AV_CMS >= 15 OR ORD_STRA >= 5 OR (ORD_STRA >= 4 AND DIS_AV_CMS >= 8)')
     tick(f'HydroRIVERS {len(hydro_rivers)}')
     # Base raster: reproject only relevant source window.
     with rasterio.open(data/'NE1_HR_LC_SR.tif') as src:
-        window=window_bounds(*bb,transform=src.transform).round_offsets().round_lengths(); arr=src.read([1,2,3],window=window); rgb=np.zeros((3,h,w),dtype='uint8')
-        for i in range(3): reproject(arr[i],rgb[i],src_transform=src.window_transform(window),src_crs=src.crs,dst_transform=transform,dst_crs=crs,resampling=Resampling.bilinear)
+        window=window_bounds(*bb,transform=src.transform).round_offsets().round_lengths(); arr=src.read([1,2,3],window=window,out_shape=(3,max(1,min(int(window.height),max(h*3,256))),max(1,min(int(window.width),max(w*3,256)))),resampling=Resampling.bilinear); rgb=np.zeros((3,h,w),dtype='uint8')
+        for i in range(3): reproject(arr[i],rgb[i],src_transform=src.window_transform(window)*rasterio.Affine.scale(window.width/arr.shape[2],window.height/arr.shape[1]),src_crs=src.crs,dst_transform=transform,dst_crs=crs,resampling=Resampling.bilinear)
     rgb=rgb.transpose(1,2,0).astype(float)/255
     if dem_zip and landcover: rgb=terrain(dem_zip,landcover,bb,transform,crs,h,w)
     from matplotlib.colors import to_rgb
@@ -229,21 +244,35 @@ def preprocess(data, code, name, out, max_cities=15, width=1600, dem_zip=None, l
         if g.area<frame.area*.013: continue
         add_physical(r['name'],g,'marine',r.scalerank,3)
 
+    ne_cities=read('populated_places',bb); ne_cities=ne_cities[ne_cities.ADM0_A3==code].to_crs(crs).copy(); ne_cities=ne_cities[ne_cities.intersects(frame)].copy()
+    ne_cities['feature_id']='ne:'+ne_cities.NE_ID.astype(str)
+    population_source='Natural Earth fallback'
+    cities=ne_cities.copy()
     if ghsl is not None and unloc is not None:
         df=pd.read_csv(ghsl); df=df[(df.UNLocID==unloc)&df.UCname.notna()].copy()
         df=df.rename(columns={'UCname':'NAME','POP':'POP_MAX','Lat':'LATITUDE','Lon':'LONGITUDE','CapitalFlag':'ADM0CAP'})
         df['NAME']=df.NAME.replace({'Zurich':'Zürich','Berne (Bern)':'Bern','Freiburg im Üechtland':'Fribourg'})
-        cities=gpd.GeoDataFrame(df,geometry=gpd.points_from_xy(df.LONGITUDE,df.LATITUDE),crs=4326).to_crs(crs)
-        cities=cities[cities.intersects(frame)].copy()
-    else:
-        cities=read('populated_places',bb); cities=cities[cities.ADM0_A3==code].to_crs(crs).copy(); cities=cities[cities.intersects(frame)].copy()
-    cities=cities.sort_values('POP_MAX',ascending=False)
-    cap=cities[cities.ADM0CAP==1]; largest=cities.iloc[0]; chosen=list(dict.fromkeys([*cap.index,largest.name])); separation=max(c-a,d-b)*.048
+        df['feature_id']=df.ID_MTUC.astype(str)
+        gc=gpd.GeoDataFrame(df,geometry=gpd.points_from_xy(df.LONGITUDE,df.LATITUDE),crs=4326).to_crs(crs)
+        gc=gc[gc.intersects(frame)].copy()
+        if not gc.empty:
+            cities=gc; population_source='GHSL 2025 urban centres'
+            if not (cities.ADM0CAP==1).any():
+                # Supplemental capital does not compete for largest GHSL urban centre.
+                caps=ne_cities[ne_cities.ADM0CAP==1]
+                if not caps.empty:
+                    cities=gpd.GeoDataFrame(pd.concat([cities,caps],ignore_index=True),geometry='geometry',crs=crs)
+                    population_source+='; Natural Earth capital fallback'
+    cities=cities.reset_index(drop=True).sort_values('POP_MAX',ascending=False)
+    cap=cities[cities.ADM0CAP==1]
+    eligible=cities[~cities.feature_id.str.startswith('ne:')] if population_source.startswith('GHSL') else cities
+    largest=eligible.iloc[0] if not eligible.empty else None
+    chosen=list(dict.fromkeys([*cap.index,*([largest.name] if largest is not None else [])])); separation=max(c-a,d-b,20000)*.048
     # First preserve the most populous settlements, then reward spatial coverage.
     for idx,row in cities.iterrows():
         if len(chosen)>=min(max_cities,8): break
         if idx not in chosen and all(row.geometry.distance(cities.loc[j].geometry)>=separation for j in chosen): chosen.append(idx)
-    while len(chosen)<max_cities:
+    while chosen and len(chosen)<max_cities:
         candidates=[]
         for idx,row in cities.iterrows():
             if idx in chosen: continue
@@ -254,16 +283,15 @@ def preprocess(data, code, name, out, max_cities=15, width=1600, dem_zip=None, l
         if not candidates: break
         chosen.append(max(candidates)[1])
     all_cities=cities.copy()
-    all_cities['feature_id']=[str(x) for x in (all_cities.ID_MTUC if 'ID_MTUC' in all_cities else all_cities.index)]
-    all_cities['capital']=all_cities.ADM0CAP==1; all_cities['largest']=all_cities.index==largest.name
+    all_cities['capital']=all_cities.ADM0CAP==1; all_cities['largest']=all_cities.index==largest.name if largest is not None else False
     all_cities['display']=all_cities.NAME
     all_cities['auto_selected']=all_cities.index.isin(chosen)
-    cities=cities.loc[chosen].copy(); cities['capital']=cities.ADM0CAP==1; cities['largest']=cities.index==largest.name
+    cities=cities.loc[chosen].copy(); cities['capital']=cities.ADM0CAP==1; cities['largest']=cities.index==largest.name if largest is not None else False
     cities['display']=cities['NAME_TR'] if code=='TUR' and 'NAME_TR' in cities else cities['NAME']; cities['display']=cities['display'].fillna(cities.NAME)
     def lake_score(g,rank):
         decay=max(R-L,T-B)*.035
         dist=np.array([g.distance(pt) for pt in all_cities.geometry]); near=np.sum(all_cities.POP_MAX.to_numpy(float)*np.exp(-dist/decay))
-        proximity=np.exp(-min(g.distance(pt) for pt in cities.geometry)/decay)
+        proximity=np.exp(-min((g.distance(pt) for pt in cities.geometry),default=1e20)/decay)
         size=np.clip(np.log10(max(g.area/frame.area,1e-7)/1e-5)/3,0,1)
         popscore=np.clip(np.log10(max(near,1))/7,0,1)
         return .35*popscore+.25*size+.20*proximity+.10*(1-np.clip(rank,0,10)/10)+.10*float(g.intersects(tg.boundary))
@@ -272,7 +300,7 @@ def preprocess(data, code, name, out, max_cities=15, width=1600, dem_zip=None, l
     neighbors=project(countries[countries.ADM0_A3.isin(neighbor_codes-{code})])
     tick('labels and city selection')
     tables={'urban':(urban,['area_sqkm']),'coast':(coast,[]),'borders':(borders,[]),'target_borders':(target_borders,[]),'roads':(roads,['scalerank']),'hydro_lakes':(hydro_lakes,[]),'lakes':(lakes,[]),'shown_hydro':(shown_hydro,['DIS_AV_CMS','ORD_STRA']),'shown_rivers':(shown_rivers,[]),'cities':(cities,['display','POP_MAX','capital','largest','LATITUDE','LONGITUDE']),'neighbors':(neighbors,['NAME_EN']),'city_candidates':(all_cities,['display','POP_MAX','capital','largest','LATITUDE','LONGITUDE','feature_id','auto_selected'])}
-    write_assets(out,dict(code=code,name=name,width=w,height=h,bounds=list(bounds),crs=crs.to_wkt(),max_cities=max_cities,unloc=unloc,min_lake_area_km2=min_area,custom_terrain=bool(dem_zip and landcover),sources={k:str(v) for k,v in {'natural_earth':data,'dem':dem_zip,'landcover':landcover,'ghsl':ghsl,'hydrolakes':hydrolakes,'hydrorivers':hydrorivers}.items() if v is not None}),tables,physical,ocean_geom,rgb,lm,tm,lake_mask,depth)
+    write_assets(out,dict(code=code,name=name,width=w,height=h,bounds=list(bounds),crs=crs.to_wkt(),max_cities=max_cities,unloc=unloc,min_lake_area_km2=min_area,population_source=population_source,framing=dict(omitted_parts=omitted_parts,crosses_dateline=crosses_dateline),custom_terrain=bool(dem_zip and landcover),sources={k:str(v) for k,v in {'natural_earth':data,'dem':dem_zip,'landcover':landcover,'ghsl':ghsl,'hydrolakes':hydrolakes,'hydrorivers':hydrorivers}.items() if v is not None}),tables,physical,ocean_geom,rgb,lm,tm,lake_mask,depth)
     write_review(out,code,all_cities,physical,neighbors,crs,frame,chosen,shown_hydro,hydro_lakes)
     proposed=render_cached(out,out,plan_only=True)
     plan=json.loads((out/'selection.json').read_text())
@@ -302,9 +330,9 @@ def render_cached(cache,out,*,sparse_rank=3,dense_rank=6,physical_labels=True,st
     meta,tables,physical,ocean_geom,rasters=load_assets(cache)
     code=meta['code']; name=meta['name']; w=meta['width']; h=meta['height']; L,B,R,T=meta['bounds']; frame=box(L,B,R,T)
     urban,coast,borders,target_borders,roads,hydro_lakes,lakes,shown_hydro,shown_rivers,cities,neighbors=(tables[k] for k in ['urban','coast','borders','target_borders','roads','hydro_lakes','lakes','shown_hydro','shown_rivers','cities','neighbors'])
-    plan=json.loads((cache/'selection.json').read_text()); pool=tables['city_candidates']
+    plan=json.loads((cache/'selection.json').read_text()); pool=tables['city_candidates']; pool['capital']=pool.capital.astype(bool); pool['largest']=pool.largest.astype(bool)
     pool,physical,neighbors,plan,editorial=apply_editorial(cache,meta,pool,physical,neighbors,plan,feature_id); ids=plan['city_ids']
-    if not ids or len(set(ids))!=len(ids) or set(ids)-set(pool.feature_id): raise ValueError('Invalid city IDs')
+    if len(set(ids))!=len(ids) or set(ids)-set(pool.feature_id): raise ValueError('Invalid city IDs')
     if not set(pool.loc[pool.capital|pool.largest,'feature_id']).issubset(ids): raise ValueError('Retain capital and largest city')
     cities=pool.set_index('feature_id',drop=False).loc[ids].copy()
     inc=set(plan['physical_include']); exc=set(plan['physical_exclude']); known={feature_id(k,n,g) for _,_,n,g,k in physical}
