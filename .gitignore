@@ -27,3 +27,6 @@ __pycache__/
 
 /reports/
 /index/
+
+/exports/
+*.apkg

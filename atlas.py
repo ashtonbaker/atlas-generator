@@ -21,7 +21,18 @@ def main():
     r.add_argument('--natural-earth-terrain',action='store_true',help='Use the original coarse Natural Earth relief for fast baseline renders')
     for f in ['rebuild','failed','list']: r.add_argument('--'+f,action='store_true')
     r.add_argument('--swiss-terrain',action='store_true',help=argparse.SUPPRESS)
+    e=sub.add_parser('export',help='Package completed maps into an Anki deck')
+    e.add_argument('--format',choices=['anki'],default='anki')
+    e.add_argument('--maps',type=Path,default=ROOT/'maps')
+    e.add_argument('--registry',type=Path,default=ROOT/'reports/registry.json')
+    e.add_argument('--output','--out',type=Path,default=ROOT/'exports/world-atlas.apkg')
+    e.add_argument('--only',nargs='+')
+    e.add_argument('--allow-partial',action='store_true',help='Export valid countries even if others are missing or invalid')
+    e.add_argument('--jpeg-quality',type=int,help='Optional smaller JPEG media (1–100); default original lossless PNG')
     a=p.parse_args()
+    if a.command=='export':
+        from anki_export import run_export
+        return run_export(a)
     if a.terrain_oversampling is not None and not 1<=a.terrain_oversampling<=4: p.error('terrain oversampling must be 1–4')
     if a.workers<1 or not 160<=a.width<=3200: p.error('positive workers and width 160–3200 required')
     from world_render import run_world

@@ -2,7 +2,7 @@
 
 A programmatic physical atlas for learning countries, cities, rivers and their surrounding geography. Traditional paper-atlas styling: natural terrain colors, shaded relief, muted bathymetry, fine blue coastlines, road hierarchy and selected study rivers. Each country has an unlabeled question plate and a labeled reveal plate sharing the same cartographic base.
 
-**Status:** working research prototype (v11 renderer). Ten countries have been tested; Switzerland and Italy have additional water-name enrichment. This is not yet a complete global atlas or an importable Anki deck.
+**Status:** working research prototype (v11 renderer). Ten countries have been tested; Switzerland and Italy have additional water-name enrichment. The default world corpus can now be exported as an Anki deck; geographical review remains incomplete.
 
 ## Global baseline (v0.2 development)
 
@@ -111,3 +111,24 @@ Population means GHSL contiguous urban centres, not municipality or metropolitan
 Shading is calculated on a bounded oversampled grid and averaged to the final map resolution; the global ESA land-cover raster supplies colors. Public GLO-30 gaps can use GLO-90, and missing land coverage can use ETOPO. If acquisition or coverage fails, the existing Natural Earth raster is used and the manifest/coverage report records the fallback, including whether an online rerun should retry. The working grid is capped at approximately 10 million cells per worker (never below output size); use fewer workers on memory-limited machines. Source spacing is nominal, not effective terrain accuracy, and the finest available data can miss the target for microstates.
 
 DEM tiles are acquired lazily with a shared persistent cache rather than a separate world-wide predownload. The old Swiss flag is accepted for compatibility but no longer needed. Source URLs and licensing: [NOAA ETOPO](https://www.ncei.noaa.gov/products/etopo-global-relief-model) and [Copernicus DEM](https://registry.opendata.aws/copernicus-dem/).
+
+## Export an Anki deck
+
+After a successful full render, run from the repository root:
+
+```sh
+uv run atlas.py export
+```
+
+The output is `exports/world-atlas.apkg`. The exporter reads `reports/registry.json` and the completed front/reveal PNG pairs in `maps/`. It checks map hashes against their completion receipts and aborts if a requested pair is missing or damaged, leaving any previous deck intact. No GIS data or render step is required. The default registry covers 195 states; configured extras are included if present in the full registry. For a subset:
+
+```sh
+uv run atlas.py export --only CHE ITA --output exports/test.apkg
+# If you have only rendered a subset, add --registry reports/registry-subset.json.
+# For a smaller deck, convert media to high-quality JPEG (original maps untouched).
+uv run atlas.py export --jpeg-quality 94
+```
+
+One note and one country-identification card per country. The question shows only the unlabeled plate; the answer shows the labeled plate and the country name. Map credits are available on the back. Original PNG media are embedded at full resolution by default, which can produce a large package. Use `--allow-partial` only if you deliberately want to omit invalid/missing pairs. The exporter does not change your maps.
+
+Import the .apkg via Anki Desktop's File > Import. Future exports use a fixed deck ID, note type ID and ISO-based GUID, plus content-addressed image names. Keep the note type and its fields unchanged; when reimporting, select update existing notes and do not import learning progress. Anki's import settings and local modifications affect whether notes are updated. Old unreferenced images may remain in the media collection. See [Anki's packaged deck import documentation](https://docs.ankiweb.net/importing/packaged-decks.html). The export uses genanki; the first `uv run` after upgrading resolves that dependency and updates `uv.lock`. Do not commit generated deck packages or redistribute maps before reviewing all applicable data terms.

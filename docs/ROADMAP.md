@@ -26,5 +26,6 @@
 - [ ] Add antimeridian, microstate, disputed-boundary and overseas-territory policies
 - [ ] Consolidate review scripts into a general review CLI; track approved editorial data separately from generated caches
 - [ ] Improve cache invalidation with source checksums and schema migrations
-- [ ] Add Anki note/export packaging and source attribution in the card template
+- [x] Add Anki note/export packaging and source attribution in the card template
+- [ ] Verify a full-world package import/reimport and learning-history preservation in Anki Desktop
 - [ ] Complete geographical and visual review across the full country set
