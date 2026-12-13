@@ -12,7 +12,7 @@ uv run atlas.py setup --download
 uv run atlas.py render
 ```
 
-`render` discovers 193 UN members and two observer states from the installed Natural Earth boundaries and renders a draft question/reveal pair for each. The full scope needs a complete end-to-end validation run; this is not a reviewed atlas. No per-country configuration is needed. Use `--only CHE ITA`, `--workers 2`, `--list`, `--rebuild`, or `--extra TWN KOS`. `--failed` retries incomplete or stale work (the same incremental behavior as normal render). `--swiss-terrain` opts into the Swiss regional data instead of the global Natural Earth terrain. `--width` controls preprocessing raster resolution, not the current 1600-pixel export width.
+`render` discovers 193 UN members and two observer states from the installed Natural Earth boundaries and renders a draft question/reveal pair for each. The full scope needs a complete end-to-end validation run; this is not a reviewed atlas. No per-country configuration is needed. Use `--only CHE ITA`, `--workers 2`, `--list`, `--rebuild`, or `--extra TWN KOS`. `--failed` retries incomplete or stale work (the same incremental behavior as normal render). Adaptive terrain is now the default; `--offline` or `--natural-earth-terrain` suppresses terrain downloads. `--width` controls preprocessing raster resolution, not the current 1600-pixel export width.
 
 Completion receipts and cache checksums allow restart after interruption. `reports/coverage.json` is updated after every completed country, with missing city markers, population-source fallback, framing flags, label placement and errors; contact sheets are written after the run. Subset runs write separate `coverage-subset.json`. Source fingerprints use paths, sizes and modification times; output receipts use SHA-256. `--rebuild` forces regeneration. Legacy `pipeline/batch_render.py` remains available for ten-country experiments and demo caches.
 
@@ -42,10 +42,10 @@ Place your downloaded archives or extracted geodatabases in `data/`. Prepare and
 
 ```sh
 uv sync --extra acquire
-uv run python scripts/prepare_data.py --swiss-terrain
+uv run python scripts/prepare_data.py
 ```
 
-For a fresh setup, opt into downloading missing core resources with `uv run python scripts/prepare_data.py --download`. Add `--swiss-terrain` to also acquire the Swiss high-resolution inputs. This can require several GB of disk space and network traffic. Read [data sources and licenses](docs/SOURCES.md) first. Water-name extracts and other regional gazetteers remain separate optional acquisition steps. See [data/README.md](data/README.md) for details.
+For a fresh setup, opt into downloading missing core resources with `uv run python scripts/prepare_data.py --download`. The render command acquires scale-appropriate elevation tiles as needed, using global ESA land cover. This can require several GB of disk space and network traffic. Read [data sources and licenses](docs/SOURCES.md) first. Water-name extracts and other regional gazetteers remain separate optional acquisition steps. See [data/README.md](data/README.md) for details.
 
 Then:
 
@@ -103,3 +103,11 @@ maps/          rendered cards (ignored)
 The existing renderer is intentionally preserved rather than rewritten. The package is currently a script-based uv project, not a published Python library. Use `uv run` for all commands. Dependency constraints are declared; run `uv lock` and commit `uv.lock` after resolving dependencies on an internet-connected machine if no lockfile is present. A fresh dependency installation and GitHub Actions execution have not been verified in the original sandbox.
 
 Population means GHSL contiguous urban centres, not municipality or metropolitan area; supplemental GeoNames figures may differ. River conflation is provisional; some source names and geometry need editorial correction. High-resolution terrain is currently demonstrated only in Switzerland. Global framing and disputed borders require additional work. See [roadmap](docs/ROADMAP.md) and [data sources](docs/SOURCES.md). Do not publish derived caches or cards without verifying applicable source licenses and attribution.
+
+## Adaptive terrain (global default)
+
+`uv run atlas.py render --workers 4` calculates ground metres per output pixel from each projected frame, chooses the coarsest elevation grid satisfying the 2.5× target (ETOPO 15 arcsec, Copernicus GLO-90, or GLO-30), and downloads required tiles on demand into `data/dem/`. Existing Swiss COP90 ZIP tiles are reused. No separate country setting is required. First-run downloads can be several GB or more. `--offline` never downloads; `--natural-earth-terrain` explicitly uses the coarse baseline. `--terrain-oversampling 2` overrides the configured factor.
+
+Shading is calculated on a bounded oversampled grid and averaged to the final map resolution; the global ESA land-cover raster supplies colors. Public GLO-30 gaps can use GLO-90, and missing land coverage can use ETOPO. If acquisition or coverage fails, the existing Natural Earth raster is used and the manifest/coverage report records the fallback, including whether an online rerun should retry. The working grid is capped at approximately 10 million cells per worker (never below output size); use fewer workers on memory-limited machines. Source spacing is nominal, not effective terrain accuracy, and the finest available data can miss the target for microstates.
+
+DEM tiles are acquired lazily with a shared persistent cache rather than a separate world-wide predownload. The old Swiss flag is accepted for compatibility but no longer needed. Source URLs and licensing: [NOAA ETOPO](https://www.ncei.noaa.gov/products/etopo-global-relief-model) and [Copernicus DEM](https://registry.opendata.aws/copernicus-dem/).

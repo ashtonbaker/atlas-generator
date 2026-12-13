@@ -8,6 +8,7 @@ from shapely import from_wkb
 from pyproj import Transformer
 import pandas as pd
 from atlas_terrain import terrain
+from adaptive_terrain import adaptive_terrain
 from editorial import apply_editorial
 from pathlib import Path
 import numpy as np
@@ -110,7 +111,7 @@ def load_assets(path):
     with np.load(path/'terrain.npz',allow_pickle=False) as z: rasters={k:z[k] for k in z.files}
     return meta,tables,physical,from_wkb(v['ocean']),rasters
 
-def preprocess(data, code, name, out, max_cities=15, width=1600, dem_zip=None, landcover=None, ghsl=None, unloc=None, hydrolakes=None, hydrorivers=None):
+def preprocess(data, code, name, out, max_cities=15, width=1600, dem_zip=None, landcover=None, ghsl=None, unloc=None, hydrolakes=None, hydrorivers=None, terrain_root=None, terrain_oversampling=2.5, terrain_offline=False):
     out.mkdir(parents=True, exist_ok=True)
     def read(n,bbox=None): return gpd.read_file(data/f'ne_10m_{n}.shp',bbox=bbox)
     start=time.perf_counter()
@@ -191,12 +192,19 @@ def preprocess(data, code, name, out, max_cities=15, width=1600, dem_zip=None, l
         window=window_bounds(*bb,transform=src.transform).round_offsets().round_lengths(); arr=src.read([1,2,3],window=window,out_shape=(3,max(1,min(int(window.height),max(h*3,256))),max(1,min(int(window.width),max(w*3,256)))),resampling=Resampling.bilinear); rgb=np.zeros((3,h,w),dtype='uint8')
         for i in range(3): reproject(arr[i],rgb[i],src_transform=src.window_transform(window)*rasterio.Affine.scale(window.width/arr.shape[2],window.height/arr.shape[1]),src_crs=src.crs,dst_transform=transform,dst_crs=crs,resampling=Resampling.bilinear)
     rgb=rgb.transpose(1,2,0).astype(float)/255
-    if dem_zip and landcover: rgb=terrain(dem_zip,landcover,bb,transform,crs,h,w)
+    terrain_info={'status':'natural_earth','sources':{},'retry':False}
+    if terrain_root is not None:
+        detailed,terrain_info=adaptive_terrain(terrain_root,transform,crs,h,w,land.geometry,terrain_oversampling,terrain_offline)
+        if detailed is not None: rgb=detailed
+        print(code,'terrain',terrain_info,flush=True)
+    elif dem_zip and landcover:
+        rgb=terrain(dem_zip,landcover,bb,transform,crs,h,w)
+        terrain_info={'status':'legacy_swiss','sources':{'glo90':None},'retry':False}
     from matplotlib.colors import to_rgb
     # Swiss lake seed coordinates from ILEC, GeoNames and Perialpine lake research.
     seeds=[('Lake Zürich',8.72,47.23),('Lake Lucerne',8.42,47.02),('Lake Neuchâtel',6.875725,46.925179),('Lake Biel',7.17187,47.08101),('Lake Thun',7.766667,46.666667),('Lake Brienz',7.95,46.716667),('Lake Lugano',8.97,45.99),('Lake Zug',8.49,47.13),('Lake Maggiore',8.68,46.00)] if code=='CHE' else []
     supplemental=[]
-    if seeds and dem_zip and landcover:
+    if seeds and terrain_info['status'] in ('adaptive','legacy_swiss'):
         wet=np.all(np.isclose(rgb,np.array(to_rgb('#b7d4df')),atol=1e-5),axis=-1)
         polys=[shape(g) for g,val in shapes(wet.astype('uint8'),mask=wet,transform=transform) if val==1]
         polys=[g for g in polys if g.area>2e6]
@@ -328,7 +336,7 @@ def preprocess(data, code, name, out, max_cities=15, width=1600, dem_zip=None, l
     neighbors=project(countries[countries.ADM0_A3.isin(neighbor_codes-{code})])
     tick('labels and city selection')
     tables={'urban':(urban,['area_sqkm']),'coast':(coast,[]),'borders':(borders,[]),'target_borders':(target_borders,[]),'roads':(roads,['scalerank']),'hydro_lakes':(hydro_lakes,[]),'lakes':(lakes,[]),'shown_hydro':(shown_hydro,['DIS_AV_CMS','ORD_STRA']),'shown_rivers':(shown_rivers,[]),'cities':(cities,['display','POP_MAX','capital','largest','LATITUDE','LONGITUDE']),'neighbors':(neighbors,['NAME_EN']),'city_candidates':(all_cities,['display','POP_MAX','capital','largest','LATITUDE','LONGITUDE','feature_id','auto_selected'])}
-    write_assets(out,dict(code=code,name=name,width=w,height=h,bounds=list(bounds),crs=crs.to_wkt(),max_cities=max_cities,unloc=unloc,min_lake_area_km2=min_area,population_source=population_source,framing=dict(omitted_parts=omitted_parts,crosses_dateline=crosses_dateline),custom_terrain=bool(dem_zip and landcover),sources={k:str(v) for k,v in {'natural_earth':data,'dem':dem_zip,'landcover':landcover,'ghsl':ghsl,'hydrolakes':hydrolakes,'hydrorivers':hydrorivers}.items() if v is not None}),tables,physical,ocean_geom,rgb,lm,tm,lake_mask,depth)
+    write_assets(out,dict(code=code,name=name,width=w,height=h,bounds=list(bounds),crs=crs.to_wkt(),max_cities=max_cities,unloc=unloc,min_lake_area_km2=min_area,population_source=population_source,framing=dict(omitted_parts=omitted_parts,crosses_dateline=crosses_dateline),custom_terrain=terrain_info['status'] in ('adaptive','legacy_swiss'),terrain=terrain_info,sources={k:str(v) for k,v in {'natural_earth':data,'dem':dem_zip,'landcover':landcover,'ghsl':ghsl,'hydrolakes':hydrolakes,'hydrorivers':hydrorivers}.items() if v is not None}),tables,physical,ocean_geom,rgb,lm,tm,lake_mask,depth)
     write_review(out,code,all_cities,physical,neighbors,crs,frame,chosen,shown_hydro,hydro_lakes)
     proposed=render_cached(out,out,plan_only=True)
     plan=json.loads((out/'selection.json').read_text())

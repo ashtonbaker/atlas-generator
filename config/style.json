@@ -1,5 +1,6 @@
 {
   "river": "#789eaf",
   "study_river_width": 1.15,
-  "study_river_alpha": 0.95
+  "study_river_alpha": 0.95,
+  "terrain_oversampling": 2.5
 }

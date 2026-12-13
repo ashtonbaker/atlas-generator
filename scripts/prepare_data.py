@@ -115,6 +115,7 @@ def prepare(root, download=False, swiss_terrain=False):
             if not dest.exists():
                 dest.parent.mkdir(parents=True, exist_ok=True)
                 candidates = sorted(p for p in root.rglob(name) if p.is_dir() and p != dest)
+                # Prefer the actual geodatabase over any outer wrapper.
                 actual = [p for p in candidates if any(p.glob('*.gdbtable'))]
                 if len(actual) > 1: raise ValueError(f'Multiple geodatabases: {actual}')
                 if actual:
@@ -156,13 +157,14 @@ def prepare(root, download=False, swiss_terrain=False):
                 if not count: raise ValueError('No original COP90 tiles')
             return f'{count} tiles; geographic coverage checked during rendering'
         check('Swiss DEM', dem)
+    if download or swiss_terrain or (root/COVER).exists():
         def cover():
             dest=root/COVER
             if download: fetch(COVER_URL,dest)
             with rasterio.open(dest) as src:
                 if not src.crs: raise ValueError('Missing CRS')
                 return f'{src.width} × {src.height}'
-        check('ESA land cover',cover)
+        check('Global ESA land cover',cover)
     if errors:
         raise SystemExit(f'{len(errors)} input checks failed; see messages above. Existing raw archives were preserved.')
     print('All requested input checks passed.')
