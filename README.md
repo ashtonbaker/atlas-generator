@@ -24,7 +24,16 @@ Open `maps/ITA/ITA_dense_front.png` and `maps/ITA/ITA_dense_back.png`. `placemen
 
 ## Rebuild from original data
 
-Arrange the local downloads as described in [data/README.md](data/README.md). Then:
+Place downloaded archives or extracted geodatabases in `data/`. Prepare and validate them (no network access unless requested):
+
+```sh
+uv sync --extra acquire
+uv run python scripts/prepare_data.py --swiss-terrain
+```
+
+For a fresh setup, opt into downloading missing core resources with `uv run python scripts/prepare_data.py --download`. Add `--swiss-terrain` to also acquire the Swiss high-resolution inputs. This can require several GB of disk space and network traffic. Read [data sources and licenses](docs/SOURCES.md) first. Water-name extracts and regional gazetteers remain separate optional steps. See [data/README.md](data/README.md) for details.
+
+Then:
 
 ```sh
 uv run python pipeline/batch_render.py --input-root data \

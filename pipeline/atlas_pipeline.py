@@ -12,7 +12,7 @@ from editorial import apply_editorial
 from pathlib import Path
 import numpy as np
 import geopandas as gpd
-import fiona
+from data_paths import hydro_layer
 import rasterio
 from rasterio.features import rasterize, shapes
 from rasterio.transform import from_bounds
@@ -125,7 +125,7 @@ def preprocess(data, code, name, out, max_cities=15, width=1600, dem_zip=None, l
     # Keep lakes at least one half output pixel in area, or named lakes; retain NE lakes separately as a fallback.
     min_area=max(.1,.5*(pixel/1000)**2)
     def hydro_read(path,columns,where):
-        layer_name=fiona.listlayers(path)[0]
+        path,layer_name=hydro_layer(path,columns)
         df=gpd.read_file(path,layer=layer_name,bbox=hydro_bb,columns=columns,where=where,engine='pyogrio')
         # Trim in source coordinates before projection, then simplify below half-pixel precision.
         df.geometry=df.geometry.clip_by_rect(*hydro_bb)

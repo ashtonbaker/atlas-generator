@@ -1,6 +1,17 @@
 # Local source data (not committed)
 
-Keep the original archives outside Git. Extract the Natural Earth 1:10m vector layers and the relief-only `NE1_HR_LC_SR.tif` into `data/ne_data/` (flat directory, shapefile sidecars together). The batch driver expects:
+Keep the original archives outside Git. Drop the original downloads here and run from the repository root:
+
+```sh
+uv sync --extra acquire
+uv run python scripts/prepare_data.py --swiss-terrain
+```
+
+The command extracts missing Natural Earth layers, discovers or extracts HydroSHEDS FileGDBs, builds the GHSL CSV and validates inputs. It skips existing prepared files and preserves raw archives. It accepts nested `.gdb` wrappers; the renderer uses Pyogrio/OpenFileGDB and verifies the required attributes. Incomplete or ambiguous databases are reported rather than overwritten.
+
+For new installations, `--download` fetches missing core inputs from the publishers. Add `--swiss-terrain` for the optional Swiss DEM and global ESA raster. Downloads stream into temporary files and are renamed after completion; interrupted downloads restart rather than resume. Download endpoints and source licensing terms are documented in the script and `docs/SOURCES.md`. Regional Overture and GeoNames extracts remain separate optional downloads.
+
+Expected layout: Extract the Natural Earth 1:10m vector layers and the relief-only `NE1_HR_LC_SR.tif` into `data/ne_data/` (flat directory, shapefile sidecars together). The batch driver expects:
 
 ```
 data/
