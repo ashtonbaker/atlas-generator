@@ -1,0 +1,12 @@
+[
+  {"code":"CHE","name":"Switzerland","unloc":756,"cities":14,"custom_terrain":true,"dense_rank":8},
+  {"code":"EGY","name":"Egypt","unloc":818,"cities":14},
+  {"code":"TUR","name":"Türkiye","unloc":792,"cities":16},
+  {"code":"ITA","name":"Italy","unloc":380,"cities":16},
+  {"code":"GBR","name":"United Kingdom","unloc":826,"cities":15},
+  {"code":"THA","name":"Thailand","unloc":764,"cities":15},
+  {"code":"ZAF","name":"South Africa","unloc":710,"cities":15},
+  {"code":"JPN","name":"Japan","unloc":392,"cities":16},
+  {"code":"DEU","name":"Germany","unloc":276,"cities":15},
+  {"code":"POL","name":"Poland","unloc":616,"cities":14}
+]

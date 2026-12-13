@@ -1,0 +1,17 @@
+{
+ "$schema":"https://json-schema.org/draft/2020-12/schema",
+ "type":"object", "required":["country","review_status","city_changes","physical_changes","add_cities","add_physical","add_neighbors","unresolved"],
+ "properties":{
+  "country":{"type":"string"}, "review_status":{"type":"string"},
+  "city_changes":{"type":"array","items":{"$ref":"#/$defs/change"}},
+  "physical_changes":{"type":"array","items":{"$ref":"#/$defs/change"}},
+  "add_cities":{"type":"array","items":{"allOf":[{"$ref":"#/$defs/addition"},{"type":"object","required":["id","population","population_definition"],"properties":{"id":{"type":"string"},"population":{"type":"number","minimum":0},"population_definition":{"type":"string"}}}]}},
+  "add_physical":{"type":"array","items":{"allOf":[{"$ref":"#/$defs/addition"},{"required":["kind"],"properties":{"kind":{"enum":["river","lake","land","marine"]},"draw_line":{"type":"boolean"}}}]}},
+  "add_neighbors":{"type":"array","items":{"$ref":"#/$defs/addition"}},
+  "unresolved":{"type":"array","items":{"type":"string"}}
+ },
+ "$defs":{
+  "change":{"type":"object","required":["id","reason","source"],"properties":{"id":{"type":"string"},"reason":{"type":"string","minLength":1},"source":{"type":"string","minLength":1},"name":{"type":"string"},"select":{"type":"boolean"}}},
+  "addition":{"type":"object","required":["name","geometry","source","reason"],"properties":{"name":{"type":"string"},"geometry":{"type":"object","required":["type","coordinates"],"properties":{"type":{"enum":["Point","MultiPoint","LineString","MultiLineString","Polygon","MultiPolygon"]},"coordinates":{"type":"array"}}},"source":{"type":"string","minLength":1},"reason":{"type":"string","minLength":1}}}
+ }
+}
