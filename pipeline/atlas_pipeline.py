@@ -535,6 +535,10 @@ def render_cached(cache,out,*,sparse_rank=3,dense_rank=6,physical_labels=True,st
             handles=[Line2D([],[],marker='*',linestyle='none',color=STYLE['capital'],markersize=9,label='Capital'),Line2D([],[],marker='o',linestyle='none',markerfacecolor='none',markeredgecolor=STYLE['capital'],markersize=7,label='Largest city'),*[Line2D([],[],marker='o',linestyle='none',color=STYLE['city'],markersize=s,label=l) for s,l in [(8.5,'10M+'),(7,'5–10M'),(5.6,'1–5M'),(4.2,'100K–1M'),(3.1,'<100K')]],Line2D([],[],color=STYLE['road'],lw=.9,label='Principal road')]
             if mode=='dense': handles.append(Line2D([],[],color=STYLE['secondary'],lw=.6,label='Regional road'))
             fig.legend(handles=handles,loc='lower center',bbox_to_anchor=(.5,.012),ncol=len(handles),frameon=False,prop={'family':'DejaVu Serif','size':7.2},handletextpad=.25,columnspacing=.75,labelcolor='#46534c')
+        # GeoPandas may populate CRS axis labels after plotting; hide both axes
+        # without suppressing the decorative map-frame spines.
+        ax.set_xlabel(''); ax.set_ylabel('')
+        ax.xaxis.set_visible(False); ax.yaxis.set_visible(False)
         fig.canvas.draw()
         img=Image.fromarray(np.asarray(fig.canvas.buffer_rgba()).copy(),mode='RGBA')
         plt.close(fig)
